@@ -16,6 +16,7 @@ from tornado.httpclient import AsyncHTTPClient, HTTPRequest
 
 from . import Extension
 from .system import IrisSystemThread
+from .history import History, PlaybackTracker
 
 # Check for Mopidy v4+ compatibility.
 # We try to import the old serialization class.
@@ -50,6 +51,8 @@ class IrisCore(pykka.ThreadingActor):
     }
     data = {}
     ioloop = None
+    history = None
+    tracker = None
 
     @classmethod
     async def do_fetch(cls, client, request):
@@ -69,12 +72,39 @@ class IrisCore(pykka.ThreadingActor):
         self.data["commands"] = self.load_from_file("commands")
         self.data["pinned"] = self.load_from_file("pinned")
         self.data["shared_config"] = self.load_from_file("shared_config")
+        self.start_history()
 
     ##
     # Mopidy is shutting down
     ##
     def stop(self):
         logger.info("Stopping Iris")
+        if self.history:
+            self.history.close()
+            self.history = None
+            self.tracker = None
+
+    ##
+    # Play history (for library mixes)
+    ##
+    def play_history_enabled(self):
+        return bool(self.config["iris"].get("play_history", True))
+
+    def start_history(self):
+        if not self.play_history_enabled():
+            logger.info("Iris play history is disabled")
+            return
+        try:
+            path = Extension.get_data_dir(self.config) / "history.sqlite3"
+            self.history = History(path)
+            self.tracker = PlaybackTracker(self.history)
+            logger.info(
+                "Iris play history: %d plays in %s", self.history.count(), path
+            )
+        except Exception as e:  # noqa: B036
+            logger.error("Could not open Iris play history: " + str(e))
+            self.history = None
+            self.tracker = None
 
     ##
     # Load a dict from disk

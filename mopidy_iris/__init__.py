@@ -36,6 +36,7 @@ class Extension(ext.Extension):
         schema["spotify_authorization_url"] = config.String()
         schema["lastfm_authorization_url"] = config.String()
         schema["genius_authorization_url"] = config.String()
+        schema["play_history"] = config.Boolean(optional=True)
         schema["data_dir"] = config.String()  # Deprecated
         return schema
 

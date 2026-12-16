@@ -22,7 +22,25 @@ class IrisFrontend(pykka.ThreadingActor, CoreListener):
     def on_stop(self):
         iris.stop()
 
+    def track_playback_started(self, tl_track):
+        if iris.tracker and tl_track:
+            iris.tracker.started(tl_track.track)
+
+    def track_playback_paused(self, tl_track, time_position):
+        if iris.tracker:
+            iris.tracker.paused()
+
+    def track_playback_resumed(self, tl_track, time_position):
+        if iris.tracker:
+            iris.tracker.resumed()
+
     def track_playback_ended(self, tl_track, time_position):
+        if iris.tracker and tl_track:
+            try:
+                iris.tracker.ended(tl_track.track, time_position)
+            except Exception as e:  # noqa: B036
+                logger.error("Could not record play: " + str(e))
+
         if (
             iris.ioloop
             and "spotify" in iris.config
