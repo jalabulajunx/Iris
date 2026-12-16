@@ -169,6 +169,7 @@ sidebar:
   now_playing: Now playing
   search: Search
   discover: Discover
+  library_mixes: Library mixes
   moods: Genre / Mood
   featured_playlists: Featured playlists
   new_releases: New releases
@@ -484,6 +485,36 @@ user:
   you: You
 discover:
   title: Discover
+  library_mixes:
+    title: Library mixes
+    library_mix: Library mix
+    reshuffle: Reshuffle
+    error: Could not load library mixes
+    empty: Nothing to show yet. Library mixes need a local library (Mopidy-Local).
+    history: 'Play history: %{count} plays since'
+    history_empty: Play history is on. Rediscover, On repeat and On this day fill in as you listen.
+    history_off: Play history is off (play_history = false), so only the random rows are shown.
+    random_albums:
+      title: Random albums
+      description: A fresh handful from your library each day.
+    rediscover:
+      title: Rediscover
+      description: Albums you played a lot, but not in the last three months.
+    on_repeat:
+      title: On repeat
+      description: What you've played most in the last 30 days.
+    recently_added:
+      title: Recently added
+      description: Albums added to your library in the last 30 days.
+    on_this_day:
+      title: On this day
+      description: What you were listening to around this date in earlier years.
+    forgotten_tracks:
+      title: Forgotten favourites
+      description: Tracks you used to play often and haven't heard in a while.
+    never_played:
+      title: Never played
+      description: Albums in your library you haven't played yet.
   moods:
     title: 'Genre / Mood'
   featured_playlists:

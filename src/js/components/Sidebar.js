@@ -97,6 +97,10 @@ const Sidebar = () => {
             <title className="sidebar__menu__section__title">
               <I18n path="sidebar.discover" />
             </title>
+            <Link to="/discover/library" className="sidebar__menu__item" activeClassName="sidebar__menu__item--active">
+              <Icon name="library_music" type="material" />
+              <I18n path="sidebar.library_mixes" />
+            </Link>
             {spotify_available && (
               <Link
                 to="/discover/recommendations"

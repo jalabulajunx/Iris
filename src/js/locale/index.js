@@ -11,7 +11,8 @@ const languagesAvailable = dictionaries.available;
 const translate = (path, params = {}, transform, language) => {
   const dictionary = dictionaries[language || window.language || 'en'] || dictionaries.en;
 
-  let value = get((dictionary), path, '');
+  // Fall back to English for strings a translation doesn't have yet
+  let value = get(dictionary, path) ?? get(dictionaries.en, path, '');
   value = value.replace(
     paramsRegExp,
     (replaceText, key) => (params.hasOwnProperty(key) ? params[key] : ''),

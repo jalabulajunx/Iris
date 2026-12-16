@@ -1,4 +1,5 @@
 import React from 'react';
+import Link from './Link';
 import URILink from './URILink';
 import { I18n } from '../locale';
 import {
@@ -52,6 +53,10 @@ export default ({
 
     case 'queue-history':
       link = <I18n path="queue_history.title" />;
+      break;
+
+    case 'library_mix':
+      link = <Link to="/discover/library">{name}</Link>;
       break;
 
     default:

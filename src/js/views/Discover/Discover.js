@@ -6,9 +6,14 @@ import NewReleases from './NewReleases';
 import Moods from './Moods';
 import PlaylistGroup from './PlaylistGroup';
 import Playlist from '../Playlist';
+import LibraryMixes from './LibraryMixes';
 
 export default () => (
   <Routes>
+    <Route
+      path="library"
+      element={<LibraryMixes />}
+    />
     <Route
       path="recommendations/"
       element={<Recommendations />}
