@@ -60,9 +60,27 @@ def test_started_at_defaults_to_now_minus_played(db, monkeypatch):
 
 def test_track_stats_windows(db):
     t = "local:track:a"
-    db.record(t, "local:album:1", started_at=NOW - 100 * DAY_MS, played_ms=200_000, length_ms=200_000)
-    db.record(t, "local:album:1", started_at=NOW - 10 * DAY_MS, played_ms=200_000, length_ms=200_000)
-    db.record(t, "local:album:1", started_at=NOW - 1 * DAY_MS, played_ms=5_000, length_ms=200_000)
+    db.record(
+        t,
+        "local:album:1",
+        started_at=NOW - 100 * DAY_MS,
+        played_ms=200_000,
+        length_ms=200_000,
+    )
+    db.record(
+        t,
+        "local:album:1",
+        started_at=NOW - 10 * DAY_MS,
+        played_ms=200_000,
+        length_ms=200_000,
+    )
+    db.record(
+        t,
+        "local:album:1",
+        started_at=NOW - 1 * DAY_MS,
+        played_ms=5_000,
+        length_ms=200_000,
+    )
     stats = db.stats("track", now=NOW, windows={"30d": 30, "365d": 365})[t]
     assert stats.plays == 3
     assert stats.completed == 2
@@ -75,8 +93,22 @@ def test_track_stats_windows(db):
 
 
 def test_album_stats_group_tracks(db):
-    db.record("local:track:a", "local:album:1", ["local:artist:x"], NOW - DAY_MS, 200_000, 200_000)
-    db.record("local:track:b", "local:album:1", ["local:artist:x"], NOW, 200_000, 200_000)
+    db.record(
+        "local:track:a",
+        "local:album:1",
+        ["local:artist:x"],
+        NOW - DAY_MS,
+        200_000,
+        200_000,
+    )
+    db.record(
+        "local:track:b",
+        "local:album:1",
+        ["local:artist:x"],
+        NOW,
+        200_000,
+        200_000,
+    )
     db.record("local:track:c", None, [], NOW, 200_000, 200_000)
     stats = db.stats("album", now=NOW)
     assert list(stats) == ["local:album:1"]
@@ -92,7 +124,9 @@ def test_stats_key_validated(db):
 def test_plays_between_and_clear(db):
     db.record("local:track:a", started_at=NOW - 2 * DAY_MS, played_ms=1)
     db.record("local:track:b", started_at=NOW, played_ms=1)
-    assert [p["track_uri"] for p in db.plays_between(NOW - DAY_MS, NOW + 1)] == ["local:track:b"]
+    assert [
+        p["track_uri"] for p in db.plays_between(NOW - DAY_MS, NOW + 1)
+    ] == ["local:track:b"]
     db.clear()
     assert db.count() == 0
     assert db.first_play() is None
@@ -101,7 +135,9 @@ def test_plays_between_and_clear(db):
 def test_persists_across_reopen(tmp_path):
     path = tmp_path / "history.sqlite3"
     h = History(path)
-    h.record("local:track:a", started_at=NOW, played_ms=100_000, length_ms=100_000)
+    h.record(
+        "local:track:a", started_at=NOW, played_ms=100_000, length_ms=100_000
+    )
     h.close()
     h2 = History(path)
     assert h2.count() == 1
@@ -123,7 +159,10 @@ def make_track(uri="local:track:a", length=200_000):
         uri=uri,
         length=length,
         album=Album(uri="local:album:1", name="A"),
-        artists=[Artist(uri="local:artist:y", name="Y"), Artist(uri="local:artist:x", name="X")],
+        artists=[
+            Artist(uri="local:artist:y", name="Y"),
+            Artist(uri="local:artist:x", name="X"),
+        ],
     )
 
 

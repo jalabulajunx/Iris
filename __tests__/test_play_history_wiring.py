@@ -17,13 +17,17 @@ def test_config_has_play_history():
 def _tl_track():
     return TlTrack(
         tlid=1,
-        track=Track(uri="local:track:a", length=1000, album=Album(uri="local:album:1")),
+        track=Track(
+            uri="local:track:a", length=1000, album=Album(uri="local:album:1")
+        ),
     )
 
 
 def test_frontend_forwards_playback_events():
     tracker = mock.Mock()
-    with mock.patch.object(iris, "tracker", tracker), mock.patch.object(iris, "ioloop", None):
+    with mock.patch.object(iris, "tracker", tracker), mock.patch.object(
+        iris, "ioloop", None
+    ):
         fe = frontend_lib.IrisFrontend.__new__(frontend_lib.IrisFrontend)
         tl = _tl_track()
         fe.track_playback_started(tl)
@@ -39,14 +43,19 @@ def test_frontend_forwards_playback_events():
 def test_frontend_survives_tracker_error():
     tracker = mock.Mock()
     tracker.ended.side_effect = RuntimeError("disk full")
-    with mock.patch.object(iris, "tracker", tracker), mock.patch.object(iris, "ioloop", None):
+    with mock.patch.object(iris, "tracker", tracker), mock.patch.object(
+        iris, "ioloop", None
+    ):
         fe = frontend_lib.IrisFrontend.__new__(frontend_lib.IrisFrontend)
         fe.track_playback_ended(_tl_track(), 900)  # must not raise
 
 
 def _core(tmp_path, enabled):
     core = IrisCore()
-    core.config = {"iris": {"play_history": enabled, "data_dir": str(tmp_path)}, "core": {"data_dir": str(tmp_path)}}
+    core.config = {
+        "iris": {"play_history": enabled, "data_dir": str(tmp_path)},
+        "core": {"data_dir": str(tmp_path)},
+    }
     return core
 
 

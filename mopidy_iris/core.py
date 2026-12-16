@@ -16,7 +16,8 @@ from tornado.httpclient import AsyncHTTPClient, HTTPRequest
 
 from . import Extension
 from .system import IrisSystemThread
-from .history import History, PlaybackTracker
+from .history import History, PlaybackTracker, is_completed
+from . import mixes as mixes_lib
 
 # Check for Mopidy v4+ compatibility.
 # We try to import the old serialization class.
@@ -105,6 +106,214 @@ class IrisCore(pykka.ThreadingActor):
             logger.error("Could not open Iris play history: " + str(e))
             self.history = None
             self.tracker = None
+
+    ##
+    # Library mixes
+    #
+    # Rows of albums/tracks picked from the local library and the play
+    # history. Returns URIs only; the client loads details itself.
+    ##
+    ALBUMS_URI = "local:directory?type=album"
+    RECENT_ALBUMS_URI = "local:directory?type=album&max-age=%d"
+    RECENT_DAYS = 30
+    LIBRARY_CACHE_SECONDS = 3600
+    library_cache = {}
+
+    def _browse_cached(self, uri):
+        cached = self.library_cache.get(uri)
+        if cached and cached[0] > time.time() - self.LIBRARY_CACHE_SECONDS:
+            return cached[1]
+        refs = self.core.library.browse(uri).get() or []
+        self.library_cache[uri] = (time.time(), refs)
+        return refs
+
+    def _library_albums(self):
+        return [ref.uri for ref in self._browse_cached(self.ALBUMS_URI)]
+
+    def _recent_albums(self):
+        uri = self.RECENT_ALBUMS_URI % (self.RECENT_DAYS * 24 * 3600)
+        result = []
+        for ref in self._browse_cached(uri):
+            if ref.uri.startswith("local:album:"):
+                result.append(ref.uri)
+                continue
+            query = urllib.parse.urlsplit(ref.uri).query
+            album = urllib.parse.parse_qs(query).get("album")
+            if album:
+                result.append(album[0])
+        return list(dict.fromkeys(result))
+
+    def _has_local(self):
+        try:
+            return "local" in (self.core.get_uri_schemes().get() or [])
+        except Exception:  # noqa: B036
+            return False
+
+    @staticmethod
+    def _default_seed():
+        return time.strftime("%Y-%m-%d")
+
+    def _history_summary(self):
+        if not self.history:
+            return {"enabled": False, "plays": 0, "since": None}
+        return {
+            "enabled": True,
+            "plays": self.history.count(),
+            "since": self.history.first_play(),
+        }
+
+    def build_library_mixes(self, seed=None, size=12):
+        seed = str(seed or self._default_seed())
+        now = mixes_lib.history_now()
+        albums = self._library_albums() if self._has_local() else []
+
+        album_stats = self.history.stats("album", now=now) if self.history else {}
+        track_stats = (
+            self.history.stats(
+                "track", now=now, windows={"on_repeat": mixes_lib.ON_REPEAT_DAYS}
+            )
+            if self.history
+            else {}
+        )
+        plays = self.history.all_plays() if self.history else []
+
+        rows = [
+            {"id": "random_albums", "type": "album",
+             "uris": mixes_lib.random_albums(albums, size, seed + ":random")},
+            {"id": "recently_added", "type": "album",
+             "uris": self._recent_albums()[:size * 2] if albums else []},
+            {"id": "rediscover", "type": "album",
+             "uris": mixes_lib.rediscover(album_stats, now, size)},
+            {"id": "on_repeat", "type": "track",
+             "uris": mixes_lib.on_repeat(track_stats, now, size * 2)},
+            {"id": "on_this_day", "type": "album",
+             "uris": mixes_lib.on_this_day(
+                 plays, now, size,
+                 completed=lambda p: is_completed(p["played_ms"], p["length_ms"]),
+             )},
+            {"id": "forgotten_tracks", "type": "track",
+             "uris": mixes_lib.forgotten_tracks(track_stats, now, size * 2)},
+            {"id": "never_played", "type": "album",
+             "uris": mixes_lib.never_played(albums, album_stats, size, seed + ":never")},
+        ]
+        return {"rows": rows, "seed": seed, "history": self._history_summary()}
+
+    def build_library_mix(self, seed=None, size=50):
+        seed = str(seed or self._default_seed())
+        now = mixes_lib.history_now()
+        size = max(1, min(int(size), 200))
+        track_stats = (
+            self.history.stats(
+                "track", now=now, windows={"on_repeat": mixes_lib.ON_REPEAT_DAYS}
+            )
+            if self.history
+            else {}
+        )
+        album_stats = self.history.stats("album", now=now) if self.history else {}
+
+        def with_artists(uris):
+            return [(uri, track_stats[uri].artist_uris) for uri in uris]
+
+        familiar = with_artists(
+            mixes_lib.familiar_tracks(track_stats, now, size, seed + ":familiar")
+        )
+        rediscovered = with_artists(
+            mixes_lib.forgotten_tracks(track_stats, now, size)
+        )
+
+        # Fresh: one or two tracks from albums never (or rarely) played
+        fresh = []
+        if self._has_local():
+            albums = mixes_lib.never_played(
+                self._library_albums(), album_stats, size, seed + ":fresh"
+            )
+            r = mixes_lib.rng(seed + ":fresh-tracks")
+            looked_up = self.core.library.lookup(uris=albums).get() or {}
+            for album in albums:
+                tracks = [t for t in looked_up.get(album, []) if t.uri]
+                for track in r.sample(tracks, min(2, len(tracks))):
+                    fresh.append(
+                        (track.uri, sorted(a.uri or a.name for a in track.artists))
+                    )
+
+        uris = mixes_lib.library_mix(
+            familiar,
+            rediscovered,
+            fresh,
+            size,
+            seed,
+            excluded=mixes_lib.excluded_tracks(track_stats, now),
+        )
+        return {"uris": uris, "seed": seed, "history": self._history_summary()}
+
+    async def _run_blocking(self, fn, *args, **kwargs):
+        loop = tornado.ioloop.IOLoop.current()
+        return await loop.run_in_executor(None, lambda: fn(*args, **kwargs))
+
+    async def get_library_mixes(self, *args, **kwargs):
+        callback = kwargs.get("callback", False)
+        data = kwargs.get("data", {}) or {}
+        try:
+            response = await self._run_blocking(
+                self.build_library_mixes,
+                seed=data.get("seed"),
+                size=int(data.get("size", 12)),
+            )
+        except Exception as e:  # noqa: B036
+            logger.error("Library mixes failed: " + str(e))
+            error = {"message": "Could not build library mixes", "description": str(e)}
+            if callback:
+                callback(False, error)
+                return
+            return error
+        if callback:
+            callback(response)
+        else:
+            return response
+
+    async def get_library_mix(self, *args, **kwargs):
+        callback = kwargs.get("callback", False)
+        data = kwargs.get("data", {}) or {}
+        try:
+            response = await self._run_blocking(
+                self.build_library_mix,
+                seed=data.get("seed"),
+                size=data.get("size", 50),
+            )
+        except Exception as e:  # noqa: B036
+            logger.error("Library mix failed: " + str(e))
+            error = {"message": "Could not build library mix", "description": str(e)}
+            if callback:
+                callback(False, error)
+                return
+            return error
+        if callback:
+            callback(response)
+        else:
+            return response
+
+    def get_play_history(self, *args, **kwargs):
+        callback = kwargs.get("callback", False)
+        data = kwargs.get("data", {}) or {}
+        limit = max(1, min(int(data.get("limit", 50)), 1000))
+        response = {
+            "history": self._history_summary(),
+            "plays": self.history.recent(limit) if self.history else [],
+        }
+        if callback:
+            callback(response)
+        else:
+            return response
+
+    def clear_play_history(self, *args, **kwargs):
+        callback = kwargs.get("callback", False)
+        if self.history:
+            self.history.clear()
+        response = {"message": "Play history cleared"}
+        if callback:
+            callback(response)
+        else:
+            return response
 
     ##
     # Load a dict from disk
@@ -446,6 +655,7 @@ class IrisCore(pykka.ThreadingActor):
                     "genius_authorization_url"
                 ],
                 "shared_config": self.data["shared_config"],
+                "play_history": self.history is not None,
             }
         }
 

@@ -148,11 +148,15 @@ class History:
 
     def count(self):
         with self._lock:
-            return self._conn.execute("SELECT COUNT(*) FROM plays").fetchone()[0]
+            return self._conn.execute("SELECT COUNT(*) FROM plays").fetchone()[
+                0
+            ]
 
     def first_play(self):
         with self._lock:
-            row = self._conn.execute("SELECT MIN(started_at) FROM plays").fetchone()
+            row = self._conn.execute(
+                "SELECT MIN(started_at) FROM plays"
+            ).fetchone()
         return row[0]
 
     def clear(self):
@@ -229,7 +233,10 @@ class History:
                     stats.artist_uris.append(artist)
             if is_completed(play["played_ms"], play["length_ms"]):
                 stats.completed += 1
-                if stats.last_completed is None or started > stats.last_completed:
+                if (
+                    stats.last_completed is None
+                    or started > stats.last_completed
+                ):
                     stats.last_completed = started
                 for name, days in windows.items():
                     if started >= now - days * DAY_MS:
@@ -268,7 +275,9 @@ class PlaybackTracker:
 
     def resumed(self):
         if self._current and self._current["paused_at"] is not None:
-            self._current["paused_ms"] += self.clock() - self._current["paused_at"]
+            self._current["paused_ms"] += (
+                self.clock() - self._current["paused_at"]
+            )
             self._current["paused_at"] = None
 
     def ended(self, track, time_position):
