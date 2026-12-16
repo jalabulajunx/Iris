@@ -211,3 +211,27 @@ def test_play_history_and_clear():
     assert got["plays"][0]["track_uri"] == "local:track:a"
     core.clear_play_history()
     assert core.history.count() == 0
+
+
+def test_row_seed_reshuffles_only_that_row():
+    core = make_core()
+    base = rows_by_id(core.build_library_mixes(seed="d:0"))
+    again = rows_by_id(core.build_library_mixes(seed="d:0", row_seeds={"random_albums": 0}))
+    assert again["random_albums"]["uris"] == base["random_albums"]["uris"]
+    moved = rows_by_id(core.build_library_mixes(seed="d:0", row_seeds={"random_albums": 1}))
+    assert moved["random_albums"]["uris"] != base["random_albums"]["uris"]
+    assert moved["never_played"]["uris"] == base["never_played"]["uris"]
+    moved2 = rows_by_id(core.build_library_mixes(seed="d:0", row_seeds={"never_played": 3}))
+    assert moved2["never_played"]["uris"] != base["never_played"]["uris"]
+    assert moved2["random_albums"]["uris"] == base["random_albums"]["uris"]
+
+
+def test_row_seeds_passed_through_api():
+    core = make_core()
+    got = {}
+    asyncio.run(core.get_library_mixes(
+        data={"seed": "d:0", "row_seeds": {"random_albums": 2}},
+        callback=lambda r, e=False: got.update(r=r),
+    ))
+    expected = rows_by_id(core.build_library_mixes(seed="d:0", row_seeds={"random_albums": 2}))
+    assert rows_by_id(got["r"])["random_albums"]["uris"] == expected["random_albums"]["uris"]

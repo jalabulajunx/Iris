@@ -162,8 +162,14 @@ class IrisCore(pykka.ThreadingActor):
             "since": self.history.first_play(),
         }
 
-    def build_library_mixes(self, seed=None, size=12):
+    def build_library_mixes(self, seed=None, size=12, row_seeds=None):
         seed = str(seed or self._default_seed())
+        row_seeds = row_seeds or {}
+
+        def row_seed(row_id, suffix):
+            # A row can be reshuffled on its own: its extra seed is appended
+            extra = row_seeds.get(row_id)
+            return seed + suffix + ("" if extra in (None, "", 0) else ":%s" % extra)
         now = mixes_lib.history_now()
         albums = self._library_albums() if self._has_local() else []
 
@@ -179,7 +185,7 @@ class IrisCore(pykka.ThreadingActor):
 
         rows = [
             {"id": "random_albums", "type": "album",
-             "uris": mixes_lib.random_albums(albums, size, seed + ":random")},
+             "uris": mixes_lib.random_albums(albums, size, row_seed("random_albums", ":random"))},
             {"id": "recently_added", "type": "album",
              "uris": self._recent_albums()[:size * 2] if albums else []},
             {"id": "rediscover", "type": "album",
@@ -194,7 +200,8 @@ class IrisCore(pykka.ThreadingActor):
             {"id": "forgotten_tracks", "type": "track",
              "uris": mixes_lib.forgotten_tracks(track_stats, now, size * 2)},
             {"id": "never_played", "type": "album",
-             "uris": mixes_lib.never_played(albums, album_stats, size, seed + ":never")},
+             "uris": mixes_lib.never_played(
+                 albums, album_stats, size, row_seed("never_played", ":never"))},
         ]
         return {"rows": rows, "seed": seed, "history": self._history_summary()}
 
@@ -258,6 +265,7 @@ class IrisCore(pykka.ThreadingActor):
                 self.build_library_mixes,
                 seed=data.get("seed"),
                 size=int(data.get("size", 12)),
+                row_seeds=data.get("row_seeds") or {},
             )
         except Exception as e:  # noqa: B036
             logger.error("Library mixes failed: " + str(e))

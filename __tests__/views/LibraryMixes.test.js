@@ -73,7 +73,8 @@ describe('<LibraryMixes />', () => {
 
     const request = mockDispatched.find((a) => a.type === 'PUSHER_REQUEST');
     expect(request.method).toBe('get_library_mixes');
-    expect(request.params.seed).toMatch(/^\d{4}-\d{2}-\d{2}:\d+$/);
+    expect(request.params.seed).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(request.params.row_seeds).toEqual({});
 
     expect(output).toContain('Library mixes');
     expect(output).toContain('Random albums');
@@ -84,7 +85,24 @@ describe('<LibraryMixes />', () => {
 
     expect(consoleError).not.toHaveBeenCalled();
 
+    // Refresh buttons only on the random rows
+    const refreshButtons = renderer.root.findAll(
+      (node) => node.props.tracking && node.props.tracking.action === 'Refresh',
+    );
+    expect(refreshButtons.map((b) => b.props.tracking.label).sort())
+      .toEqual(['never_played', 'random_albums']);
+
     const loads = mockDispatched.filter((a) => a.type === 'LOAD_ITEMS');
     expect(loads.map((a) => a.itemType).sort()).toEqual(['album', 'album', 'track']);
+
+    // Refreshing one row asks again with only that row's seed bumped
+    window.localStorage.clear();
+    mockDispatched.length = 0;
+    const randomRefresh = refreshButtons.find((b) => b.props.tracking.label === 'random_albums');
+    act(() => { randomRefresh.props.onClick(); });
+    const again = mockDispatched.find((a) => a.type === 'PUSHER_REQUEST');
+    expect(again.params.row_seeds).toEqual({ random_albums: 1 });
+    expect(JSON.parse(window.localStorage.getItem('iris_library_mixes_shuffle')).rows)
+      .toEqual({ random_albums: 1 });
   });
 });

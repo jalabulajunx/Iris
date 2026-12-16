@@ -488,7 +488,6 @@ discover:
   library_mixes:
     title: Library mixes
     library_mix: Library mix
-    reshuffle: Reshuffle
     error: Could not load library mixes
     empty: Nothing to show yet. Library mixes need a local library (Mopidy-Local).
     history: 'Play history: %{count} plays since'

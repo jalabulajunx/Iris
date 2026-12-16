@@ -34,20 +34,21 @@ const today = () => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
-// Rows stay the same all day; Reshuffle bumps a counter kept for today only.
-const readShuffle = () => {
+// Rows stay the same all day; a row's Refresh bumps its own counter, kept for
+// today only (e.g. { date: '2026-12-16', rows: { random_albums: 2 } }).
+const readShuffles = () => {
   try {
     const saved = JSON.parse(window.localStorage.getItem(SHUFFLE_KEY));
-    if (saved && saved.date === today()) return saved.count || 0;
+    if (saved && saved.date === today() && saved.rows) return saved.rows;
   } catch (e) {
     // ignore unreadable storage
   }
-  return 0;
+  return {};
 };
 
-const writeShuffle = (count) => {
+const writeShuffles = (rows) => {
   try {
-    window.localStorage.setItem(SHUFFLE_KEY, JSON.stringify({ date: today(), count }));
+    window.localStorage.setItem(SHUFFLE_KEY, JSON.stringify({ date: today(), rows }));
   } catch (e) {
     // private mode etc.
   }
@@ -55,7 +56,7 @@ const writeShuffle = (count) => {
 
 const rowUri = (id) => `iris:library_mixes:${id}`;
 
-const Row = ({ row, items }) => {
+const Row = ({ row, items, onRefresh, refreshing }) => {
   const dispatch = useDispatch();
   const title = i18n(`discover.library_mixes.${row.id}.title`);
   const from = { uri: rowUri(row.id), name: title, type: 'library_mix' };
@@ -76,6 +77,17 @@ const Row = ({ row, items }) => {
         <Icon name={row.icon} type="material" />
         {` ${title}`}
         <div className="actions-wrapper">
+          {onRefresh && (
+            <Button
+              noHover
+              working={refreshing}
+              onClick={onRefresh}
+              tracking={{ category: 'LibraryMixes', action: 'Refresh', label: row.id }}
+            >
+              <Icon name="refresh" />
+              <I18n path="actions.refresh" />
+            </Button>
+          )}
           <Button
             type="primary"
             onClick={() => play(false)}
@@ -143,12 +155,14 @@ const LibraryMixes = () => {
   const dispatch = useDispatch();
   const items = useSelector((state) => state.core.items);
   const connected = useSelector((state) => state.pusher.connected);
-  const [shuffle, setShuffle] = useState(readShuffle());
+  const [shuffles, setShuffles] = useState(readShuffles());
+  const [refreshing, setRefreshing] = useState(null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [mixLoading, setMixLoading] = useState(false);
-  const seed = `${today()}:${shuffle}`;
+  const seed = today();
+  const shufflesKey = JSON.stringify(shuffles);
 
   useEffect(() => {
     dispatch(setWindowTitle(i18n('discover.library_mixes.title')));
@@ -160,22 +174,25 @@ const LibraryMixes = () => {
     setError(null);
     dispatch(request(
       'get_library_mixes',
-      { seed },
+      { seed, row_seeds: shuffles },
       (response) => {
         setResult(response);
         setLoading(false);
+        setRefreshing(null);
       },
       (err) => {
         setError(err);
         setLoading(false);
+        setRefreshing(null);
       },
     ));
-  }, [seed, connected]);
+  }, [seed, shufflesKey, connected]);
 
-  const reshuffle = () => {
-    const next = shuffle + 1;
-    writeShuffle(next);
-    setShuffle(next);
+  const refreshRow = (rowId) => {
+    const next = { ...shuffles, [rowId]: (shuffles[rowId] || 0) + 1 };
+    writeShuffles(next);
+    setRefreshing(rowId);
+    setShuffles(next);
   };
 
   const playMix = () => {
@@ -215,14 +232,6 @@ const LibraryMixes = () => {
         <Icon name="play_arrow" />
         <I18n path="discover.library_mixes.library_mix" />
       </Button>
-      <Button
-        noHover
-        onClick={reshuffle}
-        tracking={{ category: 'LibraryMixes', action: 'Reshuffle' }}
-      >
-        <Icon name="shuffle" />
-        <I18n path="discover.library_mixes.reshuffle" />
-      </Button>
     </>
   );
 
@@ -247,7 +256,15 @@ const LibraryMixes = () => {
       </p>
     );
   } else {
-    body = visible.map((row) => <Row key={row.id} row={row} items={items} />);
+    body = visible.map((row) => (
+      <Row
+        key={row.id}
+        row={row}
+        items={items}
+        onRefresh={row.reshuffles ? () => refreshRow(row.id) : null}
+        refreshing={refreshing === row.id}
+      />
+    ));
   }
 
   return (
