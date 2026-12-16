@@ -18,6 +18,13 @@ from . import Extension
 from .system import IrisSystemThread
 from .history import History, PlaybackTracker, is_completed
 from . import mixes as mixes_lib
+from .importer import (
+    ImportError_,
+    ImportJob,
+    Matcher,
+    SubsonicClient,
+    source_name as subsonic_source_name,
+)
 
 # Check for Mopidy v4+ compatibility.
 # We try to import the old serialization class.
@@ -155,11 +162,12 @@ class IrisCore(pykka.ThreadingActor):
 
     def _history_summary(self):
         if not self.history:
-            return {"enabled": False, "plays": 0, "since": None}
+            return {"enabled": False, "plays": 0, "since": None, "imported": []}
         return {
             "enabled": True,
             "plays": self.history.count(),
             "since": self.history.first_play(),
+            "imported": self.history.imported_sources(),
         }
 
     def build_library_mixes(self, seed=None, size=12, row_seeds=None):
@@ -181,7 +189,11 @@ class IrisCore(pykka.ThreadingActor):
             if self.history
             else {}
         )
-        plays = self.history.all_plays() if self.history else []
+        plays = (
+            self.history.all_plays() + self.history.imported_as_plays()
+            if self.history
+            else []
+        )
 
         rows = [
             {"id": "random_albums", "type": "album",
@@ -308,6 +320,93 @@ class IrisCore(pykka.ThreadingActor):
             "history": self._history_summary(),
             "plays": self.history.recent(limit) if self.history else [],
         }
+        if callback:
+            callback(response)
+        else:
+            return response
+
+    ##
+    # Import play counts from a Subsonic server (Navidrome, Gonic, ...)
+    ##
+    import_job = None
+
+    def _subsonic_fetch(self, url):
+        import ssl
+        import urllib.request
+
+        context = None
+        if url.startswith("https://") and not self.config["iris"].get(
+            "verify_certificates", True
+        ):
+            context = ssl._create_unverified_context()
+        request = urllib.request.Request(url, headers={"User-Agent": "Iris"})
+        with urllib.request.urlopen(request, timeout=30, context=context) as response:
+            return response.read()
+
+    def _import_lookup(self, uris):
+        return self.core.library.lookup(uris=uris).get() or {}
+
+    def _import_search(self, title, album):
+        query = {"track_name": [title]}
+        if album:
+            query["album"] = [album]
+        results = self.core.library.search(
+            query=query, uris=["local:"], exact=True
+        ).get() or []
+        tracks = []
+        for result in results:
+            tracks.extend(result.tracks or [])
+        return tracks
+
+    def start_play_history_import(self, *args, **kwargs):
+        callback = kwargs.get("callback", False)
+        data = kwargs.get("data", {}) or {}
+        if self.import_job is None:
+            self.import_job = ImportJob()
+        try:
+            if not self.history:
+                raise ImportError_("Play history is off (play_history = false)")
+            client = SubsonicClient(
+                data.get("url"),
+                data.get("username"),
+                data.get("token"),
+                data.get("salt"),
+                self._subsonic_fetch,
+            )
+            source = subsonic_source_name(client.url, client.username)
+            self.import_job.start(
+                client,
+                Matcher(self._import_lookup, self._import_search),
+                self.history,
+                source,
+            )
+        except ImportError_ as e:
+            error = {"message": str(e)}
+            if callback:
+                callback(False, error)
+                return
+            return error
+        response = {"import": self.import_job.status()}
+        if callback:
+            callback(response)
+        else:
+            return response
+
+    def get_play_history_import(self, *args, **kwargs):
+        callback = kwargs.get("callback", False)
+        status = self.import_job.status() if self.import_job else {"state": "idle"}
+        response = {"import": status, "history": self._history_summary()}
+        if callback:
+            callback(response)
+        else:
+            return response
+
+    def clear_imported_play_history(self, *args, **kwargs):
+        callback = kwargs.get("callback", False)
+        data = kwargs.get("data", {}) or {}
+        if self.history:
+            self.history.clear_imported(data.get("source"))
+        response = {"history": self._history_summary()}
         if callback:
             callback(response)
         else:

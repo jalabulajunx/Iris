@@ -9,6 +9,7 @@ import Header from '../components/Header';
 import Icon from '../components/Icon';
 import Services from '../components/Services';
 import Servers from '../components/Servers';
+import PlayHistorySettings from '../components/PlayHistorySettings';
 import * as coreActions from '../services/core/actions';
 import * as uiActions from '../services/ui/actions';
 import * as pusherActions from '../services/pusher/actions';
@@ -209,6 +210,13 @@ class Settings extends React.Component {
           </h4>
 
           <Services />
+
+          <h4 className="underline">
+            <I18n path="settings.play_history.title" />
+            <a name="play-history" />
+          </h4>
+
+          <PlayHistorySettings />
 
           <h4 className="underline">
             <I18n path="settings.interface.title" />

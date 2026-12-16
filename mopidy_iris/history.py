@@ -35,6 +35,16 @@ CREATE TABLE IF NOT EXISTS plays (
 CREATE INDEX IF NOT EXISTS plays_track ON plays (track_uri);
 CREATE INDEX IF NOT EXISTS plays_album ON plays (album_uri);
 CREATE INDEX IF NOT EXISTS plays_started ON plays (started_at);
+CREATE TABLE IF NOT EXISTS imported (
+    source TEXT NOT NULL,
+    track_uri TEXT NOT NULL,
+    album_uri TEXT,
+    artist_uris TEXT,
+    play_count INTEGER NOT NULL,
+    last_played INTEGER,
+    imported_at INTEGER NOT NULL,
+    PRIMARY KEY (source, track_uri)
+);
 """
 
 
@@ -160,8 +170,103 @@ class History:
         return row[0]
 
     def clear(self):
+        """Forget recorded plays (imported counts are kept; see clear_imported)."""
         with self._lock:
             self._conn.execute("DELETE FROM plays")
+
+    ##
+    # Imported play counts (e.g. from a Subsonic server). Other players only
+    # tell us how often a track was played and when last, not each play.
+    ##
+    def replace_imported(self, source, rows, imported_at=None):
+        """Replace everything imported from `source` with rows of
+        (track_uri, album_uri, artist_uris, play_count, last_played)."""
+        imported_at = now_ms() if imported_at is None else imported_at
+        merged = {}
+        for track_uri, album_uri, artist_uris, count, last in rows:
+            if not track_uri or not count:
+                continue
+            prev = merged.get(track_uri)
+            if prev:
+                # the same file can appear twice (e.g. two albums); add up
+                count += prev[3]
+                last = max(filter(None, (last, prev[4])), default=None)
+            merged[track_uri] = (track_uri, album_uri, artist_uris, count, last)
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                self._conn.execute("DELETE FROM imported WHERE source = ?", (source,))
+                self._conn.executemany(
+                    "INSERT INTO imported (source, track_uri, album_uri, artist_uris, "
+                    "play_count, last_played, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        (
+                            source,
+                            t,
+                            a,
+                            "\n".join(ar or []),
+                            int(c),
+                            int(l) if l else None,
+                            int(imported_at),
+                        )
+                        for t, a, ar, c, l in merged.values()
+                    ],
+                )
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+        return len(merged)
+
+    def clear_imported(self, source=None):
+        with self._lock:
+            if source:
+                self._conn.execute("DELETE FROM imported WHERE source = ?", (source,))
+            else:
+                self._conn.execute("DELETE FROM imported")
+
+    def imported_sources(self):
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT source, COUNT(*), SUM(play_count), MAX(imported_at) "
+                "FROM imported GROUP BY source ORDER BY source"
+            ).fetchall()
+        return [
+            {"source": r[0], "tracks": r[1], "plays": r[2], "imported_at": r[3]}
+            for r in rows
+        ]
+
+    def imported(self):
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT track_uri, album_uri, artist_uris, play_count, last_played "
+                "FROM imported"
+            ).fetchall()
+        return [
+            {
+                "track_uri": r[0],
+                "album_uri": r[1],
+                "artist_uris": r[2].split("\n") if r[2] else [],
+                "play_count": r[3],
+                "last_played": r[4],
+            }
+            for r in rows
+        ]
+
+    def imported_as_plays(self):
+        """One completed pseudo-play per imported track, at its last play."""
+        return [
+            {
+                "track_uri": r["track_uri"],
+                "album_uri": r["album_uri"],
+                "artist_uris": r["artist_uris"],
+                "started_at": r["last_played"],
+                "played_ms": 1,
+                "length_ms": 1,
+            }
+            for r in self.imported()
+            if r["last_played"]
+        ]
 
     def recent(self, limit=50):
         with self._lock:
@@ -245,6 +350,35 @@ class History:
                 stats.skips += 1
                 if stats.last_skip is None or started > stats.last_skip:
                     stats.last_skip = started
+
+        # Imported counts: every imported play counts as completed. We only
+        # know the last play's date, so it alone counts towards the windows.
+        for row in self.imported():
+            uri = row["track_uri"] if key == "track" else row["album_uri"]
+            if not uri:
+                continue
+            stats = result.get(uri)
+            if stats is None:
+                stats = result[uri] = PlayStats(uri)
+                for name in windows:
+                    stats.completed_since[name] = 0
+            count = row["play_count"]
+            last = row["last_played"]
+            stats.plays += count
+            stats.completed += count
+            for artist in row["artist_uris"]:
+                if artist not in stats.artist_uris:
+                    stats.artist_uris.append(artist)
+            if last:
+                if stats.first_played is None or last < stats.first_played:
+                    stats.first_played = last
+                if stats.last_played is None or last > stats.last_played:
+                    stats.last_played = last
+                if stats.last_completed is None or last > stats.last_completed:
+                    stats.last_completed = last
+                for name, days in windows.items():
+                    if last >= now - days * DAY_MS:
+                        stats.completed_since[name] += 1
         return result
 
 

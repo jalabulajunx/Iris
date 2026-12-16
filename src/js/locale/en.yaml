@@ -368,6 +368,27 @@ track:
 settings:
   title: Settings
   help: Help
+  play_history:
+    title: Play history
+    label: Play history
+    off: 'Play history is off. Set play_history = true under [iris] in mopidy.conf to use library mixes.'
+    recorded: '%{count} plays recorded since'
+    recorded_none: No plays recorded yet.
+    imported: 'Imported from %{source}: %{tracks} tracks, %{plays} plays.'
+    source: '%{user} on %{host}'
+    description: Iris remembers what you play here to build Discover → Library mixes. Play counts from another player can be added below.
+    import:
+      label: Import play counts
+      username: Username
+      password: Password
+      button: Import
+      description: From a Subsonic server (Navidrome, Gonic, Airsonic). Your password stays in this browser; only a salted token is sent, and nothing is saved. Importing the same server and user again replaces the earlier import. Songs are matched to your library by file path, or by title and album if the server hides real paths (Navidrome — Report Real Path).
+    progress:
+      connecting: Connecting…
+      albums: 'Reading played albums: %{done} of %{total}'
+      matching: 'Matching songs to your library: %{done} of %{total}'
+    done: 'Imported %{matched} of %{songs} played songs (%{plays} plays).'
+    not_found: '%{count} not found in your library'
   server:
     title: Server
     username:

@@ -129,3 +129,20 @@
 		}
 	}
 }
+
+.play-history__import {
+  input[type="text"],
+  input[type="password"] {
+    display: block;
+    margin-bottom: 8px;
+    max-width: 420px;
+  }
+}
+
+.play-history__source {
+  margin-top: 4px;
+}
+
+.play-history__done details {
+  margin-top: 4px;
+}

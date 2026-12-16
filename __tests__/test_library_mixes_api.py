@@ -88,7 +88,7 @@ def test_cold_start_rows():
     assert len(rows["never_played"]["uris"]) == 12
     for empty in ("rediscover", "on_repeat", "on_this_day", "forgotten_tracks"):
         assert rows[empty]["uris"] == []
-    assert result["history"] == {"enabled": True, "plays": 0, "since": None}
+    assert result["history"] == {"enabled": True, "plays": 0, "since": None, "imported": []}
     assert result["seed"] == "2026-12-16:0"
 
 
@@ -235,3 +235,56 @@ def test_row_seeds_passed_through_api():
     ))
     expected = rows_by_id(core.build_library_mixes(seed="d:0", row_seeds={"random_albums": 2}))
     assert rows_by_id(got["r"])["random_albums"]["uris"] == expected["random_albums"]["uris"]
+
+
+def test_import_api_end_to_end(monkeypatch):
+    import time as _time
+
+    from __tests__.test_importer import fake_server, LOCAL
+
+    core = make_core()
+    core.import_job = None
+    monkeypatch.setattr(core, "_subsonic_fetch", fake_server())
+    core.core.library.lookup.side_effect = lambda uris: future(
+        {u: [LOCAL[u]] for u in uris if u in LOCAL}
+    )
+
+    def search(query, uris, exact):
+        found = [t for t in LOCAL.values()
+                 if t.name == query["track_name"][0] and t.album.name == query["album"][0]]
+        result = mock.Mock(tracks=found)
+        return future([result])
+
+    core.core.library.search.side_effect = search
+    started = core.start_play_history_import(
+        data={"url": "http://nas:4533", "username": "alice", "token": "t", "salt": "s"}
+    )
+    assert started["import"]["state"] == "running"
+    for _ in range(100):
+        status = core.get_play_history_import()["import"]
+        if status["state"] != "running":
+            break
+        _time.sleep(0.02)
+    assert status["state"] == "done", status
+    assert status["matched"] == 3
+    summary = core.get_play_history_import()["history"]
+    assert summary["imported"][0]["source"] == "subsonic:nas:4533:alice"
+    rows = rows_by_id(core.build_library_mixes(seed="s"))
+    assert "local:album:md5:thalapathi" in rows["rediscover"]["uris"]
+    core.clear_imported_play_history(data={"source": "subsonic:nas:4533:alice"})
+    assert core.get_play_history_import()["history"]["imported"] == []
+
+
+def test_import_refused_when_history_off_or_bad_input():
+    core = make_core(history=False)
+    core.import_job = None
+    got = {}
+    core.start_play_history_import(
+        data={"url": "http://nas:4533", "username": "u", "token": "t", "salt": "s"},
+        callback=lambda r, e=False: got.update(r=r, e=e),
+    )
+    assert got["r"] is False and "off" in got["e"]["message"]
+    core = make_core()
+    core.import_job = None
+    err = core.start_play_history_import(data={"url": "nas", "username": "u", "token": "t", "salt": "s"})
+    assert "http" in err["message"]

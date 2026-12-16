@@ -224,3 +224,59 @@ def test_tracker_ignores_streams(db):
     tracker.started(stream)
     assert not tracker.ended(stream, 600_000)
     assert db.count() == 0
+
+
+def test_imported_counts_merge_into_stats(db):
+    db.record("local:track:a", "local:album:1", ["local:artist:x"], NOW - DAY_MS, 200_000, 200_000)
+    n = db.replace_imported("subsonic:nas:me", [
+        ("local:track:a", "local:album:1", ["local:artist:x"], 5, NOW - 200 * DAY_MS),
+        ("local:track:b", "local:album:1", [], 3, NOW - 10 * DAY_MS),
+        ("local:track:c", None, [], 0, NOW),  # no plays: ignored
+    ], imported_at=NOW)
+    assert n == 2
+    t = db.stats("track", now=NOW, windows={"30d": 30})
+    assert t["local:track:a"].completed == 6
+    assert t["local:track:a"].last_completed == NOW - DAY_MS
+    assert t["local:track:a"].first_played == NOW - 200 * DAY_MS
+    assert t["local:track:b"].completed == 3
+    assert t["local:track:b"].completed_since == {"30d": 1}
+    a = db.stats("album", now=NOW)
+    assert a["local:album:1"].completed == 9
+
+
+def test_reimport_replaces_only_that_source(db):
+    db.replace_imported("s1", [("local:track:a", None, [], 5, NOW)])
+    db.replace_imported("s2", [("local:track:a", None, [], 2, NOW)])
+    db.replace_imported("s1", [("local:track:b", None, [], 1, NOW)])
+    sources = {s["source"]: s for s in db.imported_sources()}
+    assert sources["s1"]["tracks"] == 1 and sources["s1"]["plays"] == 1
+    assert sources["s2"]["plays"] == 2
+    assert db.stats("track", now=NOW)["local:track:a"].completed == 2
+    db.clear_imported("s2")
+    assert [s["source"] for s in db.imported_sources()] == ["s1"]
+    db.clear_imported()
+    assert db.imported_sources() == []
+
+
+def test_duplicate_uris_in_one_import_add_up(db):
+    db.replace_imported("s", [
+        ("local:track:a", None, [], 2, NOW - DAY_MS),
+        ("local:track:a", None, [], 3, NOW),
+    ])
+    assert db.imported()[0]["play_count"] == 5
+    assert db.imported()[0]["last_played"] == NOW
+
+
+def test_clear_keeps_imported(db):
+    db.record("local:track:a", started_at=NOW, played_ms=1)
+    db.replace_imported("s", [("local:track:b", None, [], 2, NOW)])
+    db.clear()
+    assert db.count() == 0
+    assert len(db.imported()) == 1
+
+
+def test_imported_as_plays(db):
+    db.replace_imported("s", [("local:track:a", "local:album:1", [], 4, NOW), ("local:track:b", None, [], 1, None)])
+    plays = db.imported_as_plays()
+    assert len(plays) == 1 and plays[0]["started_at"] == NOW
+    assert history.is_completed(plays[0]["played_ms"], plays[0]["length_ms"])
