@@ -96,3 +96,22 @@ class HttpHandlerTest(tornado.testing.AsyncHTTPTestCase):
         result = json_decode(response.body)
         assert "refresh_spotify_token" == result["method"]
         assert 88 == result["result"]["spotify_token"]["expires_in"]
+
+
+class ReactRouterHandlerTest(tornado.testing.AsyncHTTPTestCase):
+    def get_app(self):
+        import pathlib
+        import tempfile
+
+        self._dir = tempfile.mkdtemp()
+        index = pathlib.Path(self._dir) / "index.html"
+        index.write_text("<html>build 1</html>")
+        return tornado.web.Application(
+            [(r"/(.*)", handlers.ReactRouterHandler, {"path": index})]
+        )
+
+    def test_index_is_revalidated_on_every_load(self):
+        response = self.fetch("/playlist/abc", method="GET")
+        assert response.code == 200
+        assert b"build 1" in response.body
+        assert response.headers["Cache-Control"] == "no-cache"

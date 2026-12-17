@@ -343,3 +343,9 @@ class ReactRouterHandler(tornado.web.StaticFileHandler):
 
     def get(self, path=None, include_body=True):
         return super().get(self.path, include_body)
+
+    def set_extra_headers(self, path):
+        # index.html names the build's app.min.js?v=<build>; it must be checked
+        # on every load, or browsers keep the old page (and so the old app)
+        # after an upgrade. The versioned bundles themselves stay cacheable.
+        self.set_header("Cache-Control", "no-cache")
