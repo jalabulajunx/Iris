@@ -1,3 +1,4 @@
+import { mergeTrackDetails } from '../../util/tracks';
 import ReactGA from 'react-ga';
 import Mopidy from 'mopidy';
 import { sha256 } from 'js-sha256';
@@ -1319,13 +1320,9 @@ const MopidyMiddleware = (function () {
 
             request(store, 'library.lookup', { uris: arrayOf('uri', response.tracks) })
               .then((tracksResponse) => {
-                const tracks = response.tracks.map((simpleTrack) => {
-                  const fullTracks = tracksResponse[simpleTrack.uri];
-                  return {
-                    ...simpleTrack,
-                    ...(fullTracks.length ? fullTracks[0] : {}),
-                  };
-                });
+                const tracks = response.tracks.map(
+                  (simpleTrack) => mergeTrackDetails(simpleTrack, tracksResponse[simpleTrack.uri]),
+                );
                 playlist.tracks = injectSortId(formatTracks(tracks));
                 store.dispatch(coreActions.itemLoaded(playlist));
               })
