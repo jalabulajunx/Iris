@@ -40,3 +40,27 @@ describe('tracks without an artist (radio streams)', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 });
+
+describe('MediaSession with a stream as the current track', () => {
+  it('builds media metadata when album, artists and images are null', () => {
+    const MediaSessionConnected = require('../../src/js/components/MediaSession').default;
+    const MediaSession = MediaSessionConnected.WrappedComponent;
+    const made = [];
+    window.MediaMetadata = function MediaMetadata(data) { made.push(data); };
+    Object.defineProperty(navigator, 'mediaSession', {
+      value: { playbackState: 'none', setPositionState: jest.fn() },
+      configurable: true,
+    });
+    const current_track = {
+      uri: 'http://radio.example/live', name: null, album: null, artists: null, images: null,
+    };
+    const run = () => MediaSession.getDerivedStateFromProps(
+      { current_track, stream_title: 'Song on air', play_state: 'playing', time_position: 0 },
+      { audioRef: { current: null } },
+    );
+    expect(run).not.toThrow();
+    expect(made[made.length - 1]).toMatchObject({
+      title: 'Song on air', artist: 'Unknown artist', album: 'Unknown album',
+    });
+  });
+});

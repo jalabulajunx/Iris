@@ -35,12 +35,12 @@ class MediaSession extends React.Component {
     state,
   ) {
     if (current_track) {
-      const {
-        name,
-        album = {},
-        artists = [],
-        images = {},
-      } = current_track;
+      // Streams come with album/artists/images set to null, which default
+      // values in a destructuring don't replace
+      const { name } = current_track;
+      const album = current_track.album || {};
+      const artists = current_track.artists || [];
+      const images = current_track.images || {};
 
       if (current_track.duration) {
         // Only supported on Android as of Chrome 81 and later.
@@ -62,7 +62,7 @@ class MediaSession extends React.Component {
 
       navigator.mediaSession.metadata = new window.MediaMetadata({
         title: stream_title || name || 'Unknown track',
-        artist: artists.length ? artists[0].name : 'Unknown artist',
+        artist: (artists.length && artists[0] && artists[0].name) || 'Unknown artist',
         album: album.name || 'Unknown album',
         artwork: [
           ...(images.small ? [{
