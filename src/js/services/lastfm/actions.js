@@ -177,10 +177,20 @@ export function getMe() {
   };
 }
 
+// A track Last.fm can identify needs an artist; radio streams often have none
+const hasArtist = (track) => !!(
+  track && track.artists && track.artists.length && track.artists[0] && track.artists[0].name
+);
+
 export function getTrack(uri, callback, alreadyLoadedTrack) {
   return (dispatch, getState) => {
     const selector = makeItemSelector(uri);
     const track = alreadyLoadedTrack || selector(getState());
+    if (track && !hasArtist(track)) {
+      // Nothing to ask Last.fm about (e.g. a radio stream has no artist)
+      if (callback) callback(null);
+      return;
+    }
     if (!track || !track.artists) {
       dispatch(coreActions.handleException(
         'Could not get LastFM track',
@@ -375,7 +385,7 @@ export function loveTrack(uri) {
       ));
       return;
     }
-    if (asset && !asset.artists) {
+    if (asset && !hasArtist(asset)) {
       dispatch(coreActions.handleException(
         'Could not love LastFM track',
         asset,
@@ -417,7 +427,7 @@ export function unloveTrack(uri) {
       ));
       return;
     }
-    if (asset && !asset.artists) {
+    if (asset && !hasArtist(asset)) {
       dispatch(coreActions.handleException(
         'Could not love LastFM track',
         asset,
@@ -457,7 +467,7 @@ export function scrobble(track) {
   return (dispatch, getState) => {
     const track_name = track.name;
     var artist_name = 'Unknown';
-    if (track.artists) {
+    if (hasArtist(track)) {
       artist_name = track.artists[0].name;
     }
     var artist_name = encodeURIComponent(artist_name);

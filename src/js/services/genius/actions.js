@@ -218,7 +218,7 @@ export function findTrackLyrics(uri) {
   return (dispatch, getState) => {
     const selector = makeItemSelector(uri);
     const track = selector(getState());
-    if (!track || !track.artists) {
+    if (!track || !track.artists || !track.artists.length || !track.artists[0].name) {
       return;
     }
 
